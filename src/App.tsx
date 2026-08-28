@@ -41,6 +41,22 @@ import Swal from 'sweetalert2';
 import { initAuth, googleSignIn, logout, getAccessToken } from './lib/firebase';
 import { checkAndCreateSheets } from './lib/sync';
 import { db } from './lib/supabase';
+import QRCode from 'qrcode';
+
+// Komponen QR Code lokal — menggunakan <img> + data URL agar terbawa saat outerHTML di-print
+const QrCodeCanvas: React.FC<{ url: string; size?: number }> = ({ url, size = 80 }) => {
+  const [dataUrl, setDataUrl] = React.useState<string>('');
+  useEffect(() => {
+    QRCode.toDataURL(url || 'https://vokasi.uny.ac.id', {
+      width: size,
+      margin: 1,
+      color: { dark: '#000000', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    }).then(setDataUrl).catch(() => {});
+  }, [url, size]);
+  if (!dataUrl) return <div style={{ width: size, height: size, background: '#f1f5f9' }} />;
+  return <img src={dataUrl} alt="QR Code" width={size} height={size} style={{ display: 'block' }} />;
+};
 
 
 // Ready-to-copy code templates pre-loaded into the React Client
@@ -5755,7 +5771,6 @@ reader.readAsDataURL(file);`}
                         ) : (
                           printDocument.logs.map((l, i) => {
                             const docUrl = l.googleDocUrl || `https://docs.google.com/document/d/1Doc_mock_${i}/edit`;
-                            const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=60x60&data=${encodeURIComponent(docUrl)}`;
                             return (
                               <tr key={i} className="border-b border-slate-100 hover:bg-slate-50/50">
                                 <td className="p-2 font-mono font-bold text-slate-500">{i+1}</td>
@@ -5767,16 +5782,13 @@ reader.readAsDataURL(file);`}
                                   </div>
                                 </td>
                                 <td className="p-2 text-center font-extrabold text-[#003a70] text-xs">{l.grade || '-'}</td>
-                                <td className="p-2 text-center flex flex-col items-center justify-center">
-                                  <a href={docUrl} target="_blank" rel="noreferrer" title="Klik untuk membuka Google Doc" className="block p-0.5 border border-slate-200 rounded hover:border-[#003a70] transition-colors bg-white">
-                                    <img 
-                                      src={qrCodeUrl} 
-                                      alt="QR Code" 
-                                      className="w-10 h-10 object-contain"
-                                      referrerPolicy="no-referrer"
-                                    />
-                                  </a>
-                                  <span className="text-[7.5px] text-slate-400 mt-0.5 block font-mono">Scan QR / Klik</span>
+                                <td className="p-2 text-center align-middle">
+                                  <div className="flex flex-col items-center justify-center">
+                                    <a href={docUrl} target="_blank" rel="noreferrer" title="Klik untuk membuka Google Doc" className="block p-1 border border-slate-200 rounded hover:border-[#003a70] transition-colors bg-white">
+                                      <QrCodeCanvas url={docUrl} size={80} />
+                                    </a>
+                                    <span className="text-[7.5px] text-slate-400 mt-0.5 block font-mono">Scan QR / Klik</span>
+                                  </div>
                                 </td>
                               </tr>
                             );
