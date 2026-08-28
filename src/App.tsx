@@ -5644,7 +5644,7 @@ reader.readAsDataURL(file);`}
               </div>
 
               {/* Comprehensive Portfolio (Docs table list) */}
-              <div id="doc-print-container" className="bg-white print:border-none print:shadow-none print:rounded-none print:p-0 print:m-0 border border-slate-200 p-6 rounded-2xl shadow flex flex-col justify-between min-h-[500px]">
+              <div id="doc-print-container" className="bg-white print:border-none print:shadow-none print:rounded-none print:p-0 print:m-0 border border-slate-200 p-6 rounded-2xl shadow flex flex-col">
                 <div>
                   <div className="text-center font-bold text-xs uppercase border-b pb-2 mb-4 leading-normal text-slate-800">
                     PORTOFOLIO REKAPITULASI PROGRAM MAGANG <br />
@@ -5737,7 +5737,7 @@ reader.readAsDataURL(file);`}
                   </div>
 
                   <div className="text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide text-[10px]">Tabel Daftar Pembuktian Kerja & QR Akses Laporan Docs:</div>
-                  <div className="overflow-x-auto max-h-[250px]">
+                  <div className="overflow-x-auto print:overflow-visible">
                     <table className="w-full text-left text-[10px] border-collapse">
                       <thead>
                         <tr className="bg-[#003a70] text-white">

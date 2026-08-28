@@ -11,8 +11,62 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
     background-color: white !important;
+    margin: 0;
+    padding: 0;
   }
+
   .no-print {
     display: none !important;
+  }
+
+  /* Pastikan semua elemen non-portofolio tersembunyi saat print */
+  body > *:not(#print-section) {
+    display: none !important;
+  }
+
+  /* Print section: tampil penuh tanpa batasan */
+  #print-section {
+    display: block !important;
+    width: 100% !important;
+  }
+
+  /* Kontainer portofolio: hilangkan batasan tinggi & overflow */
+  #doc-print-container {
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    page-break-inside: auto;
+    break-inside: auto;
+  }
+
+  /* Tabel: bisa melintasi halaman */
+  #doc-print-container table {
+    width: 100% !important;
+    page-break-inside: auto;
+    break-inside: auto;
+    border-collapse: collapse;
+  }
+
+  /* Thead berulang di setiap halaman */
+  #doc-print-container thead {
+    display: table-header-group;
+  }
+
+  /* Baris tabel tidak terpotong di tengah halaman */
+  #doc-print-container tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* Hapus max-height pada wrapper tabel */
+  #doc-print-container .overflow-x-auto {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* Ukuran halaman: A4 portrait */
+  @page {
+    size: A4 portrait;
+    margin: 15mm 12mm;
   }
 }
