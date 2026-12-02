@@ -293,6 +293,20 @@ interface AppProperty {
   lastUpdated: string;
 }
 
+/** Parse decimal internship period (supports "." and ",", e.g. "4.5" or "4,5"). */
+function parsePeriodeValue(value: string | number | undefined | null): number | null {
+  if (value === undefined || value === null) return null;
+  const normalized = String(value).trim().replace(',', '.');
+  if (!normalized || !/^\d+(\.\d+)?$/.test(normalized)) return null;
+  const parsed = parseFloat(normalized);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 12) return null;
+  return parsed;
+}
+
+function parsePeriodeOrDefault(value: string | number | undefined | null, fallback = 3): number {
+  return parsePeriodeValue(value) ?? fallback;
+}
+
 const SUPABASE_SQL_CODE = `-- Supabase SQL Schema for FV-UNY Logbook App
 -- Jalankan kode SQL ini di SQL Editor Supabase Anda
 
@@ -303,7 +317,7 @@ CREATE TABLE users (
   email VARCHAR NOT NULL,
   role VARCHAR NOT NULL,
   password VARCHAR NOT NULL,
-  periode INTEGER,
+  periode NUMERIC,
   tanggalMulai VARCHAR,
   tanggalSelesai VARCHAR,
   nomorSurat VARCHAR
@@ -429,7 +443,7 @@ export default function App() {
       const parsed = JSON.parse(saved);
       initialUsers = parsed.map((u: any) => ({
         ...u,
-        periode: u.periode || 3,
+        periode: parsePeriodeOrDefault(u.periode),
         tanggalMulai: u.tanggalMulai || '2026-03-01',
         tanggalSelesai: u.tanggalSelesai || '2026-06-01'
       }));
@@ -828,7 +842,7 @@ export default function App() {
       try {
         if (users.length) await db.runMutation('users', 'upsert', users.map(u => ({
           nim: u.nim, name: u.name, email: u.email, role: u.role, password: u.password, 
-          periode: parseInt(u.periode as any) || 3, tanggalmulai: u.tanggalMulai, tanggalselesai: u.tanggalSelesai, nomorsurat: u.nomorSurat || ''
+          periode: parsePeriodeOrDefault(u.periode), tanggalmulai: u.tanggalMulai, tanggalselesai: u.tanggalSelesai, nomorsurat: u.nomorSurat || ''
         })));
         if (Object.keys(jobdesks).length) await db.runMutation('jobdesks', 'upsert', Object.entries(jobdesks).map(([roleName, description]) => ({
           rolename: roleName, description
@@ -1120,6 +1134,12 @@ export default function App() {
       return;
     }
 
+    const parsedPeriode = parsePeriodeValue(regPeriode);
+    if (parsedPeriode === null) {
+      customAlert("Periode Magang harus berupa angka lebih dari 0 hingga 12 bulan (contoh: 3 atau 4.5).", 'warning');
+      return;
+    }
+
     const exists = users.some(u => u.nim === regNIM);
     if (exists) {
       customAlert("NIM/NIS sudah terdaftar didalam sistem!", 'error');
@@ -1133,7 +1153,7 @@ export default function App() {
         email: regEmail,
         role: 'Anggota',
         password: regPass,
-        periode: regPeriode ? parseInt(regPeriode, 10) : 3,
+        periode: parsedPeriode,
         tanggalMulai: regTanggalMulai,
         tanggalSelesai: regTanggalSelesai
       };
@@ -1174,6 +1194,12 @@ export default function App() {
       return;
     }
 
+    const parsedPeriode = parsePeriodeValue(editUserPeriode);
+    if (parsedPeriode === null) {
+      alert("Periode Magang harus berupa angka lebih dari 0 hingga 12 bulan (contoh: 3 atau 4.5).");
+      return;
+    }
+
     // Check if new NIM/NIP already exists for another user
     if (newNim !== oldNim && users.some(u => u.nim === newNim)) {
       alert(`Galat: NIM/NIP/NIS ${newNim} sudah terdaftar untuk pengguna lain!`);
@@ -1194,7 +1220,7 @@ export default function App() {
             name: newName,
             email: newEmail,
             password: newPass,
-            periode: editUserPeriode ? parseInt(editUserPeriode, 10) : 3,
+            periode: parsedPeriode,
             tanggalMulai: editUserTanggalMulai,
             tanggalSelesai: editUserTanggalSelesai,
             nomorSurat: editUserNomorSurat.trim()
@@ -1982,7 +2008,7 @@ export default function App() {
         
         await db.runMutation('users', 'upsert', updatedUsers.map(u => ({
           nim: u.nim, name: u.name, email: u.email, role: u.role, password: u.password, 
-          periode: parseInt(u.periode as any) || 3, tanggalmulai: u.tanggalMulai, tanggalselesai: u.tanggalSelesai, nomorsurat: u.nomorSurat || ''
+          periode: parsePeriodeOrDefault(u.periode), tanggalmulai: u.tanggalMulai, tanggalselesai: u.tanggalSelesai, nomorsurat: u.nomorSurat || ''
         })));
         
         const nData: Record<string, string> = {};
@@ -2368,11 +2394,10 @@ export default function App() {
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1.5">Periode Magang (Bulan)</label>
                             <input 
-                              type="number" 
-                              min="1"
-                              max="12"
+                              type="text"
+                              inputMode="decimal"
                               className="w-full text-xs px-3.5 py-2 border border-slate-200 rounded-lg outline-none focus:border-[#003a70] text-slate-800"
-                              placeholder="Contoh: 3"
+                              placeholder="Contoh: 3 atau 4.5"
                               value={regPeriode}
                               onChange={(e) => setRegPeriode(e.target.value)}
                             />
@@ -6065,11 +6090,10 @@ reader.readAsDataURL(file);`}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">Periode Magang (Bulan)</label>
                 <input 
-                  type="number" 
-                  min="1"
-                  max="12"
+                  type="text"
+                  inputMode="decimal"
                   className="w-full text-xs px-3.5 py-2 border border-slate-200 rounded-lg outline-none focus:border-[#003a70] focus:ring-1 focus:ring-[#003a70]/10 transition-all font-medium text-slate-800"
-                  placeholder="Contoh: 3"
+                  placeholder="Contoh: 3 atau 4.5"
                   value={editUserPeriode}
                   onChange={(e) => setEditUserPeriode(e.target.value)}
                   required

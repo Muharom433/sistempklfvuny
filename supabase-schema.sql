@@ -8,7 +8,7 @@ CREATE TABLE users (
   email VARCHAR NOT NULL,
   role VARCHAR NOT NULL, -- 'Anggota', 'Ketua', 'PIC', atau custom
   password VARCHAR NOT NULL,
-  periode INTEGER,
+  periode NUMERIC,
   tanggalMulai VARCHAR,
   tanggalSelesai VARCHAR
 );
