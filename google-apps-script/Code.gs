@@ -17,14 +17,21 @@
  */
 
 // Global Configurations / Property Keys
-const PROP_DRIVE_FOLDER_ID      = 'DRIVE_FOLDER_ID';
-const PROP_DOC_TEMPLATE_ID      = 'DOC_TEMPLATE_ID';       // Template Logbook Harian
-const PROP_PORTFOLIO_TEMPLATE_ID = 'PORTFOLIO_TEMPLATE_ID'; // Template Portofolio Akhir
-const PROP_SLIDE_TEMPLATE_ID    = 'SLIDE_TEMPLATE_ID';
+const PROP_DRIVE_FOLDER_ID           = 'DRIVE_FOLDER_ID';
+const PROP_MODUL_TEKNISI_FOLDER_ID   = 'MODUL_TEKNISI_FOLDER_ID';
+const PROP_DOC_TEMPLATE_ID           = 'DOC_TEMPLATE_ID';       // Template Logbook Harian
+const PROP_PORTFOLIO_TEMPLATE_ID     = 'PORTFOLIO_TEMPLATE_ID'; // Template Portofolio Akhir
+const PROP_SLIDE_TEMPLATE_ID         = 'SLIDE_TEMPLATE_ID';
+const DEFAULT_DOC_SUBFOLDER_NAME     = 'Module Teknisi FV UNY';
+const DEFAULT_DRIVE_FOLDER_ID        = '1QcOK4wdhBRd5cWDBcAV8RzT1MT1KWfHc';
+const DEFAULT_MODUL_TEKNISI_FOLDER_ID = '1qfBsB19TNqIcjeOk1t7SDdIe4oYPfKDk';
+const DEFAULT_DOC_TEMPLATE_ID        = '1gtcpO55FZXD8QO5pk7pFxDJL7iPlqjntVMP1vYsooGA';
+const DEFAULT_PORTFOLIO_TEMPLATE_ID  = '1H34I8lJjQ0dSuJ0ssUyVP89pqrHxJrqHH3di1SyXQLA';
+const DEFAULT_SLIDE_TEMPLATE_ID      = '1xwOSVbBKbH7M4RPT1QNRAYNM-yvuS8f9JG8LDJigZPI';
 
 // JIKA MENGALAMI ERROR "Cannot read properties of null (reading 'getSheetByName')",
 // PASTE ID SPREADSHEET GOOGLE ANDA DI DALAM TANDA KUTIP DI BAWAH INI:
-const FALLBACK_SPREADSHEET_ID = '';
+const FALLBACK_SPREADSHEET_ID = '1VDbXr6KuPNu-tr4ViBooRcFqlkXTdvarNjDLQGIrrDk';
 
 /**
  * 🛠️ JALANKAN FUNGSI INI HANYA 1X DARI EDITOR APPS SCRIPT
@@ -130,7 +137,12 @@ function doPost(e) {
           payload.docReportSteps,
           payload.docReportChallenges,
           payload.docReportConclusion,
-          payload.timelineLogs || []
+          payload.timelineLogs || [],
+          payload.driveId,
+          payload.docId,
+          payload.modulTeknisiFolderId,
+          payload.subfolderName,
+          payload.studentName
         );
         break;
       
@@ -140,7 +152,9 @@ function doPost(e) {
           payload.studentData,
           payload.taskData,
           payload.driveId,
-          payload.docId
+          payload.docId,
+          payload.modulTeknisiFolderId,
+          payload.subfolderName
         );
         break;
       
@@ -156,6 +170,39 @@ function doPost(e) {
   }
 }
 
+
+/**
+ * Menentukan folder Google Drive tujuan penyimpanan dokumen hasil PKL ("Modul Teknisi").
+ * Prioritas:
+ *   1. paramModulTeknisiFolderId / Script Property MODUL_TEKNISI_FOLDER_ID (jika ID folder langsung diisi)
+ *   2. Subfolder bernama paramSubfolderName (default "Modul Teknisi") di dalam paramDriveId / DRIVE_FOLDER_ID
+ *      (jika DRIVE_FOLDER_ID sudah bernama "Modul Teknisi", langsung pakai folder itu agar tidak bersarang)
+ *   3. Folder "Modul Teknisi" di root Drive jika DRIVE_FOLDER_ID belum diisi
+ */
+function resolveModulTeknisiFolder(paramDriveId, paramModulTeknisiFolderId, paramSubfolderName) {
+  const props = PropertiesService.getScriptProperties();
+  const directFolderId = (paramModulTeknisiFolderId || props.getProperty(PROP_MODUL_TEKNISI_FOLDER_ID) || DEFAULT_MODUL_TEKNISI_FOLDER_ID || '').toString().trim();
+  if (directFolderId) {
+    return DriveApp.getFolderById(directFolderId);
+  }
+
+  const subfolderName = (paramSubfolderName !== undefined && paramSubfolderName !== null && String(paramSubfolderName).trim() !== '')
+    ? String(paramSubfolderName).trim()
+    : DEFAULT_DOC_SUBFOLDER_NAME;
+
+  const baseFolderId = (paramDriveId || props.getProperty(PROP_DRIVE_FOLDER_ID) || DEFAULT_DRIVE_FOLDER_ID || '').toString().trim();
+  if (baseFolderId) {
+    const baseFolder = DriveApp.getFolderById(baseFolderId);
+    if (!subfolderName || baseFolder.getName().toLowerCase() === subfolderName.toLowerCase()) {
+      return baseFolder;
+    }
+    const existing = baseFolder.getFoldersByName(subfolderName);
+    return existing.hasNext() ? existing.next() : baseFolder.createFolder(subfolderName);
+  }
+
+  const rootFolders = DriveApp.getFoldersByName(subfolderName);
+  return rootFolders.hasNext() ? rootFolders.next() : DriveApp.createFolder(subfolderName);
+}
 
 /**
  * Access helper for the Active Spreadsheet
@@ -362,12 +409,7 @@ function completeTaskAndUpload(nim, taskId, workDesc, fileObj) {
     let fileUrl = '', fileName = '';
     const driveFolderId = PropertiesService.getScriptProperties().getProperty(PROP_DRIVE_FOLDER_ID);
     if (fileObj && fileObj.base64 && fileObj.name) {
-      let folder;
-      if (driveFolderId) { folder = DriveApp.getFolderById(driveFolderId); }
-      else {
-        const folders = DriveApp.getFoldersByName('UNY_Internship_Logbooks');
-        folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('UNY_Internship_Logbooks');
-      }
+      const folder = resolveModulTeknisiFolder(null, null, DEFAULT_DOC_SUBFOLDER_NAME);
       const fileBytes = Utilities.base64Decode(fileObj.base64);
       const blob = Utilities.newBlob(fileBytes, fileObj.mimeType, fileObj.name);
       const file = folder.createFile(blob);
@@ -436,8 +478,8 @@ function gradeLogbook(logbookId, grade, notes) {
 function generatePortfolioAndCertificate(studentData, logbooks, paramDriveId, paramPortfolioId, paramSlideId) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const slideTemplateId     = paramSlideId     || props.getProperty(PROP_SLIDE_TEMPLATE_ID);
-    const portfolioTemplateId = paramPortfolioId || props.getProperty(PROP_PORTFOLIO_TEMPLATE_ID);
+    const slideTemplateId     = paramSlideId     || props.getProperty(PROP_SLIDE_TEMPLATE_ID)     || DEFAULT_SLIDE_TEMPLATE_ID;
+    const portfolioTemplateId = paramPortfolioId || props.getProperty(PROP_PORTFOLIO_TEMPLATE_ID) || DEFAULT_PORTFOLIO_TEMPLATE_ID;
     
     if (!slideTemplateId) {
       return { success: false, message: 'Slide Template ID (Sertifikat) belum diisi di Pengaturan PIC!' };
@@ -649,8 +691,8 @@ function generatePortfolioAndCertificate(studentData, logbooks, paramDriveId, pa
 function sendEmailCertificate(studentData, logbooks, paramDriveId, paramPortfolioId, paramSlideId, picEmail, aestheticPortfolioBase64) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const slideTemplateId     = paramSlideId     || props.getProperty(PROP_SLIDE_TEMPLATE_ID);
-    const portfolioTemplateId = paramPortfolioId || props.getProperty(PROP_PORTFOLIO_TEMPLATE_ID);
+    const slideTemplateId     = paramSlideId     || props.getProperty(PROP_SLIDE_TEMPLATE_ID)     || DEFAULT_SLIDE_TEMPLATE_ID;
+    const portfolioTemplateId = paramPortfolioId || props.getProperty(PROP_PORTFOLIO_TEMPLATE_ID) || DEFAULT_PORTFOLIO_TEMPLATE_ID;
 
     if (!slideTemplateId) {
       return { success: false, message: 'Slide Template ID (Sertifikat) belum diisi di Pengaturan PIC!' };
@@ -874,24 +916,29 @@ function sendEmailCertificate(studentData, logbooks, paramDriveId, paramPortfoli
  * — Otomatis simpan ke sheet Logbooks & tandai tugas Completed
  * ════════════════════════════════════════════════════════════════════════
  */
-function generateTaskLogbook(studentNim, taskId, taskName, category, description, docReportTitle, docReportOverview, docReportSteps, docReportChallenges, docReportConclusion, timelineLogs) {
+function generateTaskLogbook(studentNim, taskId, taskName, category, description, docReportTitle, docReportOverview, docReportSteps, docReportChallenges, docReportConclusion, timelineLogs, paramDriveId, paramDocId, paramModulTeknisiFolderId, paramSubfolderName, paramStudentName) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const driveFolderId     = props.getProperty(PROP_DRIVE_FOLDER_ID);
-    const logbookTemplateId = props.getProperty(PROP_DOC_TEMPLATE_ID);
+    const logbookTemplateId = paramDocId || props.getProperty(PROP_DOC_TEMPLATE_ID) || DEFAULT_DOC_TEMPLATE_ID;
     
-    if (!driveFolderId || !logbookTemplateId) {
-      return { success: false, message: 'Lengkapi Drive Folder ID dan Logbook Template ID di Pengaturan PIC.' };
+    if (!logbookTemplateId) {
+      return { success: false, message: 'Lengkapi Logbook Template ID di Pengaturan PIC.' };
     }
     
-    const ss = getSpreadsheet();
-    const userData = ss.getSheetByName('Users').getDataRange().getValues();
-    let studentName = 'Mahasiswa';
-    for (let i = 1; i < userData.length; i++) {
-      if (userData[i][0].toString() === studentNim.toString()) { studentName = userData[i][1] || 'Mahasiswa'; break; }
-    }
+    let studentName = paramStudentName || 'Mahasiswa';
+    let ss = null;
+    try {
+      ss = getSpreadsheet();
+      const usersSheet = ss ? ss.getSheetByName('Users') : null;
+      if (usersSheet) {
+        const userData = usersSheet.getDataRange().getValues();
+        for (let i = 1; i < userData.length; i++) {
+          if (userData[i][0].toString() === studentNim.toString()) { studentName = userData[i][1] || studentName; break; }
+        }
+      }
+    } catch (ssErr) {}
     
-    const outputFolder = DriveApp.getFolderById(driveFolderId);
+    const outputFolder = resolveModulTeknisiFolder(paramDriveId, paramModulTeknisiFolderId, paramSubfolderName);
     const docCopy = DriveApp.getFileById(logbookTemplateId).makeCopy('Logbook_' + taskName + '_' + studentName, outputFolder);
     const doc  = DocumentApp.openById(docCopy.getId());
     const body = doc.getBody();
@@ -940,20 +987,33 @@ function generateTaskLogbook(studentNim, taskId, taskName, category, description
     doc.saveAndClose();
     docCopy.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.EDIT);
     
-    // Simpan ke sheet Logbooks
-    const logbookSheet = ss.getSheetByName('Logbooks');
-    const newLogbookId = 'LOG-' + new Date().getTime();
-    const timestamp    = Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyy-MM-dd HH:mm:ss");
-    logbookSheet.appendRow([newLogbookId, studentNim.toString(), taskId, taskName, category, timestamp, docReportOverview || description, docCopy.getUrl(), 'Logbook_' + taskName + '_' + studentName, '', '']);
+    // Simpan ke sheet Logbooks (opsional jika terhubung ke Spreadsheet)
+    try {
+      if (ss) {
+        const logbookSheet = ss.getSheetByName('Logbooks');
+        if (logbookSheet) {
+          const newLogbookId = 'LOG-' + new Date().getTime();
+          const timestamp    = Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyy-MM-dd HH:mm:ss");
+          logbookSheet.appendRow([newLogbookId, studentNim.toString(), taskId, taskName, category, timestamp, docReportOverview || description, docCopy.getUrl(), 'Logbook_' + taskName + '_' + studentName, '', '']);
+        }
+        const taskSheet = ss.getSheetByName('Tasks');
+        if (taskSheet) {
+          const taskData = taskSheet.getDataRange().getValues();
+          for (let i = 1; i < taskData.length; i++) {
+            if (taskData[i][0].toString() === taskId.toString()) { taskSheet.getRange(i + 1, 6).setValue('Completed'); break; }
+          }
+        }
+      }
+    } catch (sheetErr) {}
     
-    // Tandai tugas selesai
-    const taskData = ss.getSheetByName('Tasks').getDataRange().getValues();
-    const taskSheet = ss.getSheetByName('Tasks');
-    for (let i = 1; i < taskData.length; i++) {
-      if (taskData[i][0].toString() === taskId.toString()) { taskSheet.getRange(i + 1, 6).setValue('Completed'); break; }
-    }
-    
-    return { success: true, message: 'GDoc Logbook berhasil digandakan!', fileUrl: docCopy.getUrl(), docId: docCopy.getId() };
+    return {
+      success: true,
+      message: 'GDoc Logbook berhasil digandakan ke folder ' + outputFolder.getName() + '!',
+      fileUrl: docCopy.getUrl(),
+      docId: docCopy.getId(),
+      folderName: outputFolder.getName(),
+      folderId: outputFolder.getId()
+    };
     
   } catch (error) {
     return { success: false, message: 'Gagal menggandakan GDoc Logbook: ' + error.toString() };
@@ -966,14 +1026,13 @@ function generateTaskLogbook(studentNim, taskId, taskName, category, description
  * Dipertahankan untuk kompatibilitas, menggunakan struktur data lama (studentData, taskData)
  * ════════════════════════════════════════════════════════════════════════
  */
-function generateLogbookDoc(studentData, taskData, paramDriveId, paramDocId) {
+function generateLogbookDoc(studentData, taskData, paramDriveId, paramDocId, paramModulTeknisiFolderId, paramSubfolderName) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const driveFolderId  = paramDriveId || props.getProperty(PROP_DRIVE_FOLDER_ID);
-    const logbookTemplId = paramDocId   || props.getProperty(PROP_DOC_TEMPLATE_ID);
+    const logbookTemplId = paramDocId || props.getProperty(PROP_DOC_TEMPLATE_ID) || DEFAULT_DOC_TEMPLATE_ID;
     
-    if (!driveFolderId || !logbookTemplId) {
-      return { success: false, message: 'Lengkapi Drive Folder ID dan Logbook Template ID di Pengaturan PIC.' };
+    if (!logbookTemplId) {
+      return { success: false, message: 'Lengkapi Logbook Template ID di Pengaturan PIC.' };
     }
     
     const studentName = studentData.name || ' ';
@@ -984,7 +1043,7 @@ function generateLogbookDoc(studentData, taskData, paramDriveId, paramDocId) {
     const checklists   = taskData.points    || [];
     const checkDates   = taskData.checkDates || [];
     
-    const outputFolder = DriveApp.getFolderById(driveFolderId);
+    const outputFolder = resolveModulTeknisiFolder(paramDriveId, paramModulTeknisiFolderId, paramSubfolderName);
     const docCopy = DriveApp.getFileById(logbookTemplId).makeCopy('Draf Laporan Hasil ' + taskName + ' - ' + studentName, outputFolder);
     const doc  = DocumentApp.openById(docCopy.getId());
     const body = doc.getBody();
@@ -1028,7 +1087,14 @@ function generateLogbookDoc(studentData, taskData, paramDriveId, paramDocId) {
     }
     
     doc.saveAndClose();
-    return { success: true, docId: docCopy.getId(), docUrl: 'https://docs.google.com/document/d/' + docCopy.getId() + '/edit', message: 'Logbook berhasil di-generate!' };
+    return {
+      success: true,
+      docId: docCopy.getId(),
+      docUrl: 'https://docs.google.com/document/d/' + docCopy.getId() + '/edit',
+      folderName: outputFolder.getName(),
+      folderId: outputFolder.getId(),
+      message: 'Logbook berhasil di-generate ke folder ' + outputFolder.getName() + '!'
+    };
   } catch (error) { return { success: false, message: 'Gagal generate Laporan Doc: ' + error.toString() }; }
 }
 
@@ -1052,10 +1118,10 @@ function saveConfiguration(driveId, logbookId, portfolioId, slideId) {
 function getConfiguration() {
   const props = PropertiesService.getScriptProperties();
   return {
-    driveFolderId:      props.getProperty(PROP_DRIVE_FOLDER_ID)       || '',
-    docTemplateId:      props.getProperty(PROP_DOC_TEMPLATE_ID)       || '',
-    portfolioTemplateId: props.getProperty(PROP_PORTFOLIO_TEMPLATE_ID) || '',
-    slideTemplateId:    props.getProperty(PROP_SLIDE_TEMPLATE_ID)     || ''
+    driveFolderId:      props.getProperty(PROP_DRIVE_FOLDER_ID)       || DEFAULT_DRIVE_FOLDER_ID,
+    docTemplateId:      props.getProperty(PROP_DOC_TEMPLATE_ID)       || DEFAULT_DOC_TEMPLATE_ID,
+    portfolioTemplateId: props.getProperty(PROP_PORTFOLIO_TEMPLATE_ID) || DEFAULT_PORTFOLIO_TEMPLATE_ID,
+    slideTemplateId:    props.getProperty(PROP_SLIDE_TEMPLATE_ID)     || DEFAULT_SLIDE_TEMPLATE_ID
   };
 }
 

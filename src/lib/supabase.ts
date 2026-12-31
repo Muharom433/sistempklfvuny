@@ -1,17 +1,72 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-export function getSupabaseClient() {
-  let url = import.meta.env.VITE_SUPABASE_URL || '';
-  // Strip /rest/v1/ suffix if user accidentally included it
+function normalizeSupabaseUrl(rawUrl: string): string {
+  let url = (rawUrl || '').trim();
   if (url.endsWith('/rest/v1/')) {
     url = url.replace('/rest/v1/', '');
   } else if (url.endsWith('/rest/v1')) {
     url = url.replace('/rest/v1', '');
   }
-  // Remove any trailing slashes
-  url = url.replace(/\/+$/, '');
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-  return createClient(url, key);
+  return url.replace(/\/+$/, '');
+}
+
+export const AUTH_SCHEMA = (import.meta.env.VITE_SUPABASE_AUTH_SCHEMA || 'login').trim();
+export const PKL_SCHEMA = (import.meta.env.VITE_SUPABASE_PKL_SCHEMA || 'pkl').trim();
+
+export function hasSupabaseConfig(): boolean {
+  const defaultUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL || '');
+  const authUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_AUTH_URL || '') || defaultUrl;
+  const pklUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_PKL_URL || '') || defaultUrl;
+  return Boolean(authUrl && pklUrl);
+}
+
+/** Client khusus DB Login (tabel `users`), default schema `login`. */
+export function getAuthSupabaseClient(): SupabaseClient<any, any, any> {
+  const url = normalizeSupabaseUrl(
+    import.meta.env.VITE_SUPABASE_AUTH_URL || import.meta.env.VITE_SUPABASE_URL || ''
+  );
+  const key = (
+    import.meta.env.VITE_SUPABASE_AUTH_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+  ).trim();
+  return createClient(url, key, {
+    db: { schema: AUTH_SCHEMA },
+  });
+}
+
+/** Client khusus DB PKL / db1 (tabel `jobdesks`, `master_tasks`, `tasks`, `logbooks`, `categories`, `app_state`), default schema `pkl`. */
+export function getPklSupabaseClient(): SupabaseClient<any, any, any> {
+  const url = normalizeSupabaseUrl(
+    import.meta.env.VITE_SUPABASE_PKL_URL || import.meta.env.VITE_SUPABASE_URL || ''
+  );
+  const key = (
+    import.meta.env.VITE_SUPABASE_PKL_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+  ).trim();
+  return createClient(url, key, {
+    db: { schema: PKL_SCHEMA },
+  });
+}
+
+/** Alias kompatibilitas untuk pemanggil lama; mengarah ke DB PKL. */
+export function getSupabaseClient(): SupabaseClient<any, any, any> {
+  return getPklSupabaseClient();
+}
+
+const AUTH_TABLES = new Set(['users']);
+
+function getClientForTable(table: string): { client: SupabaseClient<any, any, any>; schema: string } {
+  if (AUTH_TABLES.has(table)) {
+    return { client: getAuthSupabaseClient(), schema: AUTH_SCHEMA };
+  }
+  return { client: getPklSupabaseClient(), schema: PKL_SCHEMA };
+}
+
+function logSchemaHintIfNeeded(error: any, schema: string, table: string) {
+  if (error?.code === 'PGRST106' || error?.message?.includes('schema must be one of')) {
+    console.error(
+      `[Supabase] Schema "${schema}" untuk tabel "${table}" belum di-expose. ` +
+      `Jalankan supabase-migration-split-schema.sql lalu tambahkan "${schema}" di Supabase Dashboard -> Settings -> API -> Exposed schemas.`
+    );
+  }
 }
 
 // Map table -> primary key column name used for onConflict in upsert
@@ -27,31 +82,45 @@ const UPSERT_CONFLICT_COLUMNS: Record<string, string> = {
 
 export const db = {
   async fetchAll() {
-    if (!import.meta.env.VITE_SUPABASE_URL) return null;
-    const supabase = getSupabaseClient();
+    if (!hasSupabaseConfig()) return null;
+    const authSupabase = getAuthSupabaseClient();
+    const pklSupabase = getPklSupabaseClient();
 
-    // Fetch all tables in parallel
+    // Fetch login & PKL tables in parallel from their separated clients/schemas
     const [
       { data: usersData,       error: usersErr },
-      { data: jobdesksData },
+      { data: jobdesksData,    error: jobdesksErr },
       { data: masterTasksData, error: masterErr },
-      { data: tasksData },
-      { data: logbooksData },
+      { data: tasksData,       error: tasksErr },
+      { data: logbooksData,    error: logbooksErr },
       { data: categoriesData,  error: catErr },
-      { data: appStateData }
+      { data: appStateData,    error: appStateErr }
     ] = await Promise.all([
-      supabase.from('users').select('*'),
-      supabase.from('jobdesks').select('*'),
-      supabase.from('master_tasks').select('*'),
-      supabase.from('tasks').select('*'),
-      supabase.from('logbooks').select('*'),
-      supabase.from('categories').select('*'),
-      supabase.from('app_state').select('*')
+      authSupabase.from('users').select('*'),
+      pklSupabase.from('jobdesks').select('*'),
+      pklSupabase.from('master_tasks').select('*'),
+      pklSupabase.from('tasks').select('*'),
+      pklSupabase.from('logbooks').select('*'),
+      pklSupabase.from('categories').select('*'),
+      pklSupabase.from('app_state').select('*')
     ]);
 
-    if (catErr)    console.error('[Supabase fetchAll] categories error:', JSON.stringify(catErr));
-    if (masterErr) console.error('[Supabase fetchAll] master_tasks error:', JSON.stringify(masterErr));
-    if (usersErr)  console.error('[Supabase fetchAll] users error:', JSON.stringify(usersErr));
+    if (usersErr) {
+      logSchemaHintIfNeeded(usersErr, AUTH_SCHEMA, 'users');
+      console.error('[Supabase fetchAll] users error:', JSON.stringify(usersErr));
+    }
+    if (jobdesksErr) logSchemaHintIfNeeded(jobdesksErr, PKL_SCHEMA, 'jobdesks');
+    if (masterErr) {
+      logSchemaHintIfNeeded(masterErr, PKL_SCHEMA, 'master_tasks');
+      console.error('[Supabase fetchAll] master_tasks error:', JSON.stringify(masterErr));
+    }
+    if (tasksErr) logSchemaHintIfNeeded(tasksErr, PKL_SCHEMA, 'tasks');
+    if (logbooksErr) logSchemaHintIfNeeded(logbooksErr, PKL_SCHEMA, 'logbooks');
+    if (catErr) {
+      logSchemaHintIfNeeded(catErr, PKL_SCHEMA, 'categories');
+      console.error('[Supabase fetchAll] categories error:', JSON.stringify(catErr));
+    }
+    if (appStateErr) logSchemaHintIfNeeded(appStateErr, PKL_SCHEMA, 'app_state');
 
     return {
       users: (usersData || []).map((u: any) => ({
@@ -129,9 +198,7 @@ export const db = {
   },
 
   /**
-   * Run a single mutation against a Supabase table.
-   * For 'upsert', automatically uses the correct conflict column so duplicates are
-   * updated rather than rejected.
+   * Run a single mutation against the appropriate separated Supabase client/schema.
    */
   async runMutation(
     table: string,
@@ -139,8 +206,8 @@ export const db = {
     payload: any,
     matchQuery?: { column: string; value: any }
   ) {
-    if (!import.meta.env.VITE_SUPABASE_URL) return;
-    const supabase = getSupabaseClient();
+    if (!hasSupabaseConfig()) return;
+    const { client: supabase, schema } = getClientForTable(table);
 
     let query: any;
     if (method === 'delete') {
@@ -161,6 +228,8 @@ export const db = {
     const { error } = await query;
 
     if (error) {
+      logSchemaHintIfNeeded(error, schema, table);
+
       // Special retry for users table when nomorsurat column doesn't exist yet
       if (table === 'users' && method === 'upsert' && error.message?.includes('nomorsurat')) {
         console.warn("[Supabase] Retrying users upsert without 'nomorsurat' column (schema outdated).");
@@ -173,13 +242,13 @@ export const db = {
           : supabase.from(table).upsert(fallbackPayload);
         const { error: fallbackError } = await fallbackQuery;
         if (fallbackError) {
-          console.error(`[Supabase] Fallback upsert error on ${table}:`, JSON.stringify(fallbackError));
+          console.error(`[Supabase] Fallback upsert error on ${schema}.${table}:`, JSON.stringify(fallbackError));
           throw fallbackError;
         }
         return;
       }
       console.error(
-        `[Supabase] ${method} error on table="${table}":`,
+        `[Supabase] ${method} error on "${schema}.${table}":`,
         JSON.stringify(error),
         '| payload sample:',
         JSON.stringify(Array.isArray(payload) ? payload[0] : payload)
@@ -201,6 +270,6 @@ export const db = {
       throw error;
     }
 
-    console.log(`[Supabase] ${method} on "${table}" OK`, Array.isArray(payload) ? `(${payload.length} rows)` : '');
+    console.log(`[Supabase] ${method} on "${schema}.${table}" OK`, Array.isArray(payload) ? `(${payload.length} rows)` : '');
   }
 };
