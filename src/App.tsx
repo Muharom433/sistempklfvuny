@@ -743,12 +743,12 @@ export default function App() {
   const [propertiesData, setPropertiesData] = useState<AppProperty[]>([
     { propKey: 'SUPABASE_URL', propValue: '', lastUpdated: new Date().toISOString() },
     { propKey: 'SUPABASE_ANON_KEY', propValue: '', lastUpdated: new Date().toISOString() },
-    { propKey: 'DRIVE_FOLDER_ID', propValue: '1A2b3C_uny_drive_logbooks_root', lastUpdated: new Date().toISOString() },
-    { propKey: 'TEMPLATE_M_DOCS_ID', propValue: '1A3Zp7vV-c2_35I3zYy7nJ_4qB1W-0y1YvT-k1wQ0XQc', lastUpdated: new Date().toISOString() },
+    { propKey: 'DRIVE_FOLDER_ID', propValue: import.meta.env.VITE_DRIVE_FOLDER_ID || '1QcOK4wdhBRd5cWDBcAV8RzT1MT1KWfHc', lastUpdated: new Date().toISOString() },
+    { propKey: 'TEMPLATE_M_DOCS_ID', propValue: import.meta.env.VITE_DOC_TEMPLATE_ID || '1gtcpO55FZXD8QO5pk7pFxDJL7iPlqjntVMP1vYsooGA', lastUpdated: new Date().toISOString() },
     { propKey: 'TEMPLATE_M_SLIDES_ID', propValue: '1xwOSVbBKbH7M4RPT1QNRAYNM-yvuS8f9JG8LDJigZPI', lastUpdated: new Date().toISOString() }
   ]);
-  const [driveIdInput, setDriveIdInput] = useState('1A2b3C_uny_drive_logbooks_root');
-  const [docTemplateInput, setDocTemplateInput] = useState('1A3Zp7vV-c2_35I3zYy7nJ_4qB1W-0y1YvT-k1wQ0XQc');
+  const [driveIdInput, setDriveIdInput] = useState(import.meta.env.VITE_DRIVE_FOLDER_ID || '1QcOK4wdhBRd5cWDBcAV8RzT1MT1KWfHc');
+  const [docTemplateInput, setDocTemplateInput] = useState(import.meta.env.VITE_DOC_TEMPLATE_ID || '1gtcpO55FZXD8QO5pk7pFxDJL7iPlqjntVMP1vYsooGA');
   const [portfolioTemplateInput, setPortfolioTemplateInput] = useState('');
   const [slideTemplateInput, setSlideTemplateInput] = useState('1xwOSVbBKbH7M4RPT1QNRAYNM-yvuS8f9JG8LDJigZPI');
 
@@ -830,7 +830,7 @@ export default function App() {
           let fetchedPortfolio = parsedProps.find((p: any) => p.propKey === 'TEMPLATE_PORTFOLIO_ID')?.propValue;
           let fetchedSlide = parsedProps.find((p: any) => p.propKey === 'TEMPLATE_M_SLIDES_ID')?.propValue;
 
-          if (fetchedDoc === '1Doc_master_portfolio_template_uny') fetchedDoc = '1A3Zp7vV-c2_35I3zYy7nJ_4qB1W-0y1YvT-k1wQ0XQc';
+          if (fetchedDoc === '1Doc_master_portfolio_template_uny') fetchedDoc = import.meta.env.VITE_DOC_TEMPLATE_ID || '1gtcpO55FZXD8QO5pk7pFxDJL7iPlqjntVMP1vYsooGA';
           if (fetchedSlide === '1Slide_master_certificate_template_uny') fetchedSlide = '1xwOSVbBKbH7M4RPT1QNRAYNM-yvuS8f9JG8LDJigZPI';
           
           setDriveIdInput(fetchedDrive || '');
@@ -1794,7 +1794,7 @@ export default function App() {
       setIsSyncingSession(true);
       customAlert("Menduplikasi & Mengisi Template Laporan Google Docs (Memanggil Google Apps Script)...", 'info');
 
-      const templateId = docTemplateInput || '1A3Zp7vV-c2_35I3zYy7nJ_4qB1W-0y1YvT-k1wQ0XQc'; // default placeholder if empty
+      const templateId = docTemplateInput || import.meta.env.VITE_DOC_TEMPLATE_ID || '1gtcpO55FZXD8QO5pk7pFxDJL7iPlqjntVMP1vYsooGA';
       const destFolderId = driveIdInput || import.meta.env.VITE_DRIVE_FOLDER_ID || '';
       const modulTeknisiFolderId = import.meta.env.VITE_DRIVE_MODUL_TEKNISI_FOLDER_ID || '';
       const subfolderName = import.meta.env.VITE_DRIVE_SUBFOLDER_NAME || 'Modul Teknisi';
